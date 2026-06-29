@@ -1,0 +1,11 @@
+target/
+dbt_packages/
+logs/
+
+# SQLite database files are build artifacts, not source.
+# Every environment (dev/ci/staging/prod) builds or downloads its own.
+# Committing one ever caused "malformed database schema" errors when the
+# adapter's schema_directory glob picked up a stale .db file - see README.
+*.db
+*.db-journal
+dbt_internal_packages/

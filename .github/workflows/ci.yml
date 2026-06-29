@@ -1,0 +1,68 @@
+name: CI - dbt build + Great Expectations
+
+# Runs on every PR against main. This is the gate that must pass before a
+# PR can be merged - configure it as a required status check (see repo
+# root README, "One-time repo setup").
+on:
+  pull_request:
+    branches: [main]
+
+env:
+  DBT_PROFILES_DIR: ${{ github.workspace }}/profiles
+  DBT_TARGET: ci
+
+jobs:
+  validate:
+    name: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Identify the database for this run
+        # Every CI run gets its own throwaway database in a clean, empty
+        # temp directory. The directory must be empty/dedicated: dbt-sqlite
+        # auto-attaches any *.db file it finds in schema_directory, so a
+        # shared or stale directory can attach the wrong file by accident
+        # (see ecommerce_dbt/README.md for the bug this caused upstream).
+        run: |
+          DB_PATH="${{ runner.temp }}/ecommerce_ci.db"
+          SCHEMA_DIR="${{ runner.temp }}/ci_schema_dir"
+          mkdir -p "$SCHEMA_DIR"
+          echo "DBT_SQLITE_DB_PATH=$DB_PATH" >> "$GITHUB_ENV"
+          echo "DBT_SQLITE_SCHEMA_DIR=$SCHEMA_DIR" >> "$GITHUB_ENV"
+          echo "## Database for this CI run" >> "$GITHUB_STEP_SUMMARY"
+          echo "- target: \`ci\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- file: \`$DB_PATH\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: dbt seed
+        working-directory: ecommerce_dbt
+        run: dbt seed
+
+      - name: dbt build (run models + dbt tests)
+        working-directory: ecommerce_dbt
+        run: dbt build
+
+      - name: Great Expectations validation
+        run: |
+          python ci/scripts/run_ge_validation.py \
+            --db-path "$DBT_SQLITE_DB_PATH" \
+            --context-root-dir gx \
+            --table stg_customers \
+            --suite customer_suite
+
+      - name: Upload Data Docs for this PR
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ge-data-docs-pr-${{ github.event.pull_request.number }}
+          path: gx/uncommitted/data_docs/local_site
+          retention-days: 14

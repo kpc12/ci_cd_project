@@ -1,0 +1,91 @@
+name: Deploy to Staging
+
+# Fires the moment a PR is merged to main (a merge is just a push to main).
+# This is the "deploy to staging" stage: build, test, validate, and publish
+# the staging database as an artifact. A successful run here is what
+# promote-to-prod.yml watches for before promoting.
+on:
+  push:
+    branches: [main]
+
+env:
+  DBT_PROFILES_DIR: ${{ github.workspace }}/profiles
+  DBT_TARGET: staging
+
+jobs:
+  deploy_staging:
+    name: deploy_staging
+    runs-on: ubuntu-latest
+    # Map this to a GitHub Environment named "staging" in repo settings if
+    # you want environment-scoped secrets/variables or protection rules.
+    environment: staging
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Identify the staging database
+        # This is the single place that names "the staging database" for
+        # this run. In this sqlite demo it's a file path; if you swap in a
+        # client/server warehouse, this is where you'd instead resolve a
+        # connection string / account / schema from GitHub Environment
+        # secrets - the rest of the pipeline doesn't change.
+        run: |
+          DB_PATH="${{ github.workspace }}/ecommerce_dbt/database/ecommerce_staging.db"
+          SCHEMA_DIR="${{ runner.temp }}/staging_schema_dir"
+          mkdir -p "$SCHEMA_DIR"
+          echo "DBT_SQLITE_DB_PATH=$DB_PATH" >> "$GITHUB_ENV"
+          echo "DBT_SQLITE_SCHEMA_DIR=$SCHEMA_DIR" >> "$GITHUB_ENV"
+          echo "STAGING_DB_PATH=$DB_PATH" >> "$GITHUB_ENV"
+          echo "## Deploying to staging" >> "$GITHUB_STEP_SUMMARY"
+          echo "- target: \`staging\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- file: \`$DB_PATH\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- commit: \`${{ github.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: dbt seed + build against staging
+        working-directory: ecommerce_dbt
+        run: |
+          dbt seed
+          dbt build
+
+      - name: Great Expectations validation (staging)
+        run: |
+          python ci/scripts/run_ge_validation.py \
+            --db-path "$STAGING_DB_PATH" \
+            --context-root-dir gx \
+            --table stg_customers \
+            --suite customer_suite
+
+      # Only reached if both dbt build and GE validation succeeded above -
+      # a failing staging deploy never produces a promotable artifact.
+      - name: Upload staging database artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-db
+          path: ${{ env.STAGING_DB_PATH }}
+          retention-days: 90
+
+      - name: Upload staging Data Docs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ge-data-docs-staging
+          path: gx/uncommitted/data_docs/local_site
+          retention-days: 90
+
+      # --- Optional: sync to persistent cloud storage -----------------
+      # GitHub Actions artifacts expire (90 days here) and aren't meant as
+      # permanent storage. For a real staging environment, sync the file
+      # to S3/GCS/etc. instead. Example (needs AWS credentials configured
+      # as secrets on the "staging" Environment):
+      #
+      # - name: Sync staging db to S3
+      #   run: aws s3 cp "$STAGING_DB_PATH" s3://my-bucket/staging/ecommerce_staging.db
+      # ------------------------------------------------------------------

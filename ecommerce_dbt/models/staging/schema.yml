@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: stg_customers
+    description: "Cleaned staging model of raw customer records, sourced from the customers seed."
+    columns:
+      - name: customer_id
+        description: "Primary key for a customer."
+        data_tests:
+          - unique
+          - not_null
+      - name: customer_name
+        description: "Customer's display name."
+        data_tests:
+          - not_null
+      - name: email
+        description: "Customer's email address. Format is validated by Great Expectations, not dbt."
+      - name: country
+        description: "Customer's country."

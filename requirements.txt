@@ -1,0 +1,8 @@
+# Pinned to match what was verified working together end-to-end.
+dbt-core==1.11.11
+dbt-sqlite==1.10.0
+
+great-expectations==0.18.21
+# GE 0.18.x's fluent sqlite datasource needs SQLAlchemy 1.x; SQLAlchemy 2.x
+# breaks it (ModuleNotFoundError / engine API differences).
+SQLAlchemy>=1.4,<2.0

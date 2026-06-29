@@ -1,0 +1,59 @@
+# dbt profile for ecommerce_dbt.
+#
+# This file holds NO secrets and NO environment-specific paths hard-coded.
+# Everything is driven by environment variables so the exact same file is
+# used in dev, CI, staging, and production - only the env vars differ
+# (set in .github/workflows/*.yml for CI/staging/prod, or your shell for dev).
+#
+# Required env vars per target:
+#   DBT_TARGET              which target block below to use (dev|ci|staging|prod)
+#   DBT_SQLITE_DB_PATH       path to the .db file for this run
+#   DBT_SQLITE_SCHEMA_DIR    an empty, dedicated directory dbt-sqlite scans
+#                            for extra .db files to attach. Keep this
+#                            directory exclusive to one run/environment -
+#                            a stale .db file left in here gets silently
+#                            attached and can cause "malformed database
+#                            schema" errors (this bit the original project).
+#
+# `dev` has sane defaults so a contributor can run `dbt build` locally with
+# zero env vars set.
+
+ecommerce_dbt:
+  target: "{{ env_var('DBT_TARGET', 'dev') }}"
+  outputs:
+
+    dev:
+      type: sqlite
+      threads: 1
+      database: "database"
+      schema: "main"
+      schemas_and_paths:
+        main: "{{ env_var('DBT_SQLITE_DB_PATH', 'ecommerce_dbt/database/ecommerce_dev.db') }}"
+      schema_directory: "{{ env_var('DBT_SQLITE_SCHEMA_DIR', 'ecommerce_dbt/database/_dev_schema_dir') }}"
+
+    ci:
+      type: sqlite
+      threads: 1
+      database: "database"
+      schema: "main"
+      schemas_and_paths:
+        main: "{{ env_var('DBT_SQLITE_DB_PATH') }}"
+      schema_directory: "{{ env_var('DBT_SQLITE_SCHEMA_DIR') }}"
+
+    staging:
+      type: sqlite
+      threads: 1
+      database: "database"
+      schema: "main"
+      schemas_and_paths:
+        main: "{{ env_var('DBT_SQLITE_DB_PATH') }}"
+      schema_directory: "{{ env_var('DBT_SQLITE_SCHEMA_DIR') }}"
+
+    prod:
+      type: sqlite
+      threads: 1
+      database: "database"
+      schema: "main"
+      schemas_and_paths:
+        main: "{{ env_var('DBT_SQLITE_DB_PATH') }}"
+      schema_directory: "{{ env_var('DBT_SQLITE_SCHEMA_DIR') }}"

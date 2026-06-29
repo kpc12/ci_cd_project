@@ -1,0 +1,79 @@
+# Great Expectations data context config.
+#
+# This file is intentionally environment-agnostic: it does NOT hard-code a
+# database path. The sqlite datasource (name: sqlite_datasource) is added
+# or updated at runtime by ci/scripts/run_ge_validation.py, which is passed
+# the correct .db file path for whichever environment (ci/staging/prod) is
+# running. That keeps this file identical across all environments and safe
+# to commit.
+config_version: 3.0
+
+datasources: {}
+
+config_variables_file_path: uncommitted/config_variables.yml
+
+plugins_directory: plugins/
+
+stores:
+  expectations_store:
+    class_name: ExpectationsStore
+    store_backend:
+      class_name: TupleFilesystemStoreBackend
+      base_directory: expectations/
+
+  validations_store:
+    class_name: ValidationsStore
+    store_backend:
+      class_name: TupleFilesystemStoreBackend
+      base_directory: uncommitted/validations/
+
+  evaluation_parameter_store:
+    class_name: EvaluationParameterStore
+  checkpoint_store:
+    class_name: CheckpointStore
+    store_backend:
+      class_name: TupleFilesystemStoreBackend
+      suppress_store_backend_id: true
+      base_directory: checkpoints/
+
+  profiler_store:
+    class_name: ProfilerStore
+    store_backend:
+      class_name: TupleFilesystemStoreBackend
+      suppress_store_backend_id: true
+      base_directory: profilers/
+
+expectations_store_name: expectations_store
+validations_store_name: validations_store
+evaluation_parameter_store_name: evaluation_parameter_store
+checkpoint_store_name: checkpoint_store
+
+data_docs_sites:
+  local_site:
+    class_name: SiteBuilder
+    show_how_to_buttons: true
+    store_backend:
+      class_name: TupleFilesystemStoreBackend
+      base_directory: uncommitted/data_docs/local_site/
+    site_index_builder:
+      class_name: DefaultSiteIndexBuilder
+
+anonymous_usage_statistics:
+  data_context_id: 3bede822-4b02-4d4a-aa67-41c4ff52c83a
+  enabled: false
+notebooks:
+include_rendered_content:
+  globally: false
+  expectation_suite: false
+  expectation_validation_result: false
+fluent_datasources:
+  sqlite_datasource:
+    type: sqlite
+    assets:
+      stg_customers_asset:
+        type: table
+        order_by: []
+        batch_metadata: {}
+        table_name: stg_customers
+        schema_name:
+    connection_string: sqlite:////tmp/ecommerce_ci.db

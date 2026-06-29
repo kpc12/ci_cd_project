@@ -1,0 +1,94 @@
+name: Promote to Production
+
+# Fires automatically when "Deploy to Staging" finishes successfully on
+# main - i.e. right after a PR merge has been built, tested, and validated
+# in staging. This is "promote to prod on PR merge".
+#
+# To require a human approval before this actually runs (recommended for a
+# real production database, optional for this demo), go to:
+#   Repo Settings -> Environments -> production -> Required reviewers
+# No workflow changes needed - GitHub will pause the "promote" job until
+# someone approves it.
+on:
+  workflow_run:
+    workflows: ["Deploy to Staging"]
+    types: [completed]
+
+env:
+  DBT_PROFILES_DIR: ${{ github.workspace }}/profiles
+
+jobs:
+  promote:
+    name: promote
+    if: >
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Identify the production database
+        run: |
+          PROD_DB_PATH="${{ github.workspace }}/ecommerce_dbt/database/ecommerce_prod.db"
+          STAGING_DOWNLOAD_DIR="${{ github.workspace }}/ecommerce_dbt/database"
+          echo "PROD_DB_PATH=$PROD_DB_PATH" >> "$GITHUB_ENV"
+          echo "STAGING_DOWNLOAD_DIR=$STAGING_DOWNLOAD_DIR" >> "$GITHUB_ENV"
+          echo "## Promoting to production" >> "$GITHUB_STEP_SUMMARY"
+          echo "- source run: \`${{ github.event.workflow_run.id }}\` (Deploy to Staging)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- destination file: \`$PROD_DB_PATH\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Download the validated staging database
+        uses: actions/download-artifact@v4
+        with:
+          name: staging-db
+          path: ${{ env.STAGING_DOWNLOAD_DIR }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Re-validate before promoting (defense in depth)
+        # Staging already passed dbt build + GE in the previous workflow.
+        # This repeats the GE check against the literal downloaded artifact
+        # immediately before promotion, so promotion never happens against
+        # anything that wasn't just confirmed valid.
+        run: |
+          python ci/scripts/run_ge_validation.py \
+            --db-path "${{ env.STAGING_DOWNLOAD_DIR }}/ecommerce_staging.db" \
+            --context-root-dir gx \
+            --table stg_customers \
+            --suite customer_suite
+
+      - name: Promote staging database to production
+        run: |
+          python ci/scripts/promote_artifacts.py \
+            --source "${{ env.STAGING_DOWNLOAD_DIR }}/ecommerce_staging.db" \
+            --dest "$PROD_DB_PATH"
+
+      - name: Upload production database artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: prod-db
+          path: ${{ env.PROD_DB_PATH }}
+          retention-days: 90
+
+      - name: Upload production Data Docs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ge-data-docs-prod
+          path: gx/uncommitted/data_docs/local_site
+          retention-days: 90
+
+      # --- Optional: sync to persistent cloud storage -----------------
+      # - name: Sync prod db to S3
+      #   run: aws s3 cp "$PROD_DB_PATH" s3://my-bucket/prod/ecommerce_prod.db
+      # ------------------------------------------------------------------
